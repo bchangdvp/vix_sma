@@ -29,7 +29,7 @@ jobs:
       - name: Build site
         run: |
           mkdir _site
-          cp -r index.html assets data .nojekyll _site/
+          cp -r index.html 404.html assets data .nojekyll _site/
           v=$(git rev-parse --short HEAD)
           sed -i "s#assets/app.js#assets/app.js?v=$v#; s#assets/style.css#assets/style.css?v=$v#; s#echarts.min.js\"#echarts.min.js?v=5.5.1\"#" _site/index.html
 

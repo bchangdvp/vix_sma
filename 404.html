@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Redirecting…</title>
+  <script>
+    // GitHub Pages serves this for any unknown path. Turn a path-style link such as
+    // /<repo>/20y or /<repo>/spy/20y into the hash the page reads: /<repo>/#20y.
+    (() => {
+      const parts = location.pathname.split("/").filter(Boolean);
+      const base = "/" + (parts.shift() || "") + "/";
+      const rest = parts.join("/");
+      location.replace(base + (location.hash || (rest ? "#" + rest : "")));
+    })();
+  </script>
+</head>
+<body></body>
+</html>
