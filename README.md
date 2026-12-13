@@ -33,7 +33,7 @@ Converting: `% = (e^ln − 1) × 100`, `ln = ln(1 + % / 100)`.
 
 ## Charts
 
-- **VIX and deviation**: VIX with its 200-day average on top (log scale, base 2, so each gridline is a doubling). The deviation is on its own axis below, shaded by zone. Drag across the chart to zoom; Esc resets.
+- **VIX and deviation**: VIX with its 200-day average on top. The axis follows the ln | % switch: log scale (base 2, so each gridline is a doubling) in ln, linear in %. The deviation is on its own axis below, shaded by zone. Drag across the chart to zoom; Esc resets.
 - **Summary**: the latest close and its zone, plus the average, high and low of the deviation over the selected range.
 - **Time in each zone**: share of trading days, day count and longest run per zone, plus the current run and how many times VIX crossed its average.
 - **Deviation distribution**: histogram (0.05 bins in ln, 5-point bins in %) with the latest value marked and its percentile.

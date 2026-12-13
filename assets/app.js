@@ -86,7 +86,7 @@
   let ROWS = [];
   let META = {};
   let VIEW_YEARS = []; // years currently drawn in the box plot
-  const state = { range: DEFAULT_RANGE, lastPreset: DEFAULT_RANGE, log: true, mode: "ln" };
+  const state = { range: DEFAULT_RANGE, lastPreset: DEFAULT_RANGE, mode: "ln" };
   const charts = {};
   let lastTap = { key: null, t: 0 };
 
@@ -339,6 +339,7 @@
     const xMin = S[0][6], xMax = S[S.length - 1][6];
     $("smaLegend").textContent = M().smaName;
     const fine = matchMedia("(pointer: fine)").matches;
+    const log = state.mode === "ln";
 
     ch.setOption({
       animation: false,
@@ -366,10 +367,11 @@
       ],
       yAxis: [
         {
-          // Log base 2: each gridline is a doubling of the VIX (8, 16, 32, 64).
-          type: state.log ? "log" : "value", logBase: 2, gridIndex: 0, scale: true, name: t("level"), ...ax,
-          min: v => (state.log ? v.min * 0.92 : Math.max(0, Math.floor(v.min * 0.9))),
-          max: v => (state.log ? v.max * 1.06 : Math.ceil(v.max * 1.04)),
+          // Follows the ln | % switch: ln uses a log base 2 axis, so each gridline is a
+          // doubling of the VIX (8, 16, 32, 64); % shows the raw number on a linear axis.
+          type: log ? "log" : "value", logBase: 2, gridIndex: 0, scale: true, name: t("level"), ...ax,
+          min: v => (log ? v.min * 0.92 : Math.max(0, Math.floor(v.min * 0.9))),
+          max: v => (log ? v.max * 1.06 : Math.ceil(v.max * 1.04)),
           axisLabel: { ...ax.axisLabel, showMinLabel: false, showMaxLabel: false, formatter: v => String(Math.round(v)) },
         },
         {
@@ -707,11 +709,6 @@
       ev.preventDefault();
       $("why").scrollIntoView({ behavior: "smooth" });
     });
-    $("logToggle").addEventListener("change", ev => {
-      state.log = ev.target.checked;
-      const [s, e] = sliceRange();
-      renderMain(theme(), s, e);
-    });
     $("tableWrap").addEventListener("toggle", () => {
       if ($("tableWrap").open) renderTable(...sliceRange());
     });
@@ -749,7 +746,6 @@
   async function init() {
     applyPalette(localStorage.getItem(PALETTE_KEY));
     applyMode("ln");
-    state.log = $("logToggle").checked;
     try {
       await ensureEcharts();
       const res = await fetch("data/vix-sma200.json", { cache: "no-cache" });
