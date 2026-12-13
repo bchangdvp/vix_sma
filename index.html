@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VIX vs 200-day SMA</title>
+  <meta name="description" content="How far ln VIX trades above or below the 200-day simple moving average of ln VIX, with zones, distribution, monthly heatmap and yearly box plot.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="head">
+      <div>
+        <p class="eyebrow">Cboe Volatility Index · Trend distance</p>
+        <h1>VIX vs 200-day SMA</h1>
+        <p class="sub">How far the VIX's daily close sits above or below its 200-day simple moving average, measured in logs: <code>ln VIX − SMA200(ln VIX)</code>. <a href="#why" data-why>Why ln?</a></p>
+      </div>
+      <div class="palette" role="group" aria-label="Zone colors">
+        <span>Zone colors</span>
+        <span class="seg seg-sm" id="paletteSeg">
+          <button type="button" data-palette="default" aria-pressed="true" title="Orange below / blue above (colorblind-friendly)"><span class="pair"><b style="background:#ec9468"></b><b style="background:#3987e5"></b></span>Default</button>
+          <button type="button" data-palette="trading" aria-pressed="false" title="Green below / red above: a VIX spike is bad news for stocks"><span class="pair"><b style="background:#22917f"></b><b style="background:#c23a2e"></b></span>Trading</button>
+        </span>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <nav class="ranges" id="ranges" aria-label="Time range"></nav>
+      <div class="toolbar-right">
+        <span class="palette" role="group" aria-label="Deviation measure">
+          <span>Deviation</span>
+          <span class="seg seg-sm" id="modeSeg">
+            <button type="button" data-mode="ln" aria-pressed="true" title="ln VIX − SMA200(ln VIX): doubling and halving are equally far from 0">ln</button>
+            <button type="button" data-mode="pct" aria-pressed="false" title="(VIX − SMA200) / SMA200: the plain percentage, skewed by spikes">%</button>
+          </span>
+        </span>
+        <span class="asof" id="asof"></span>
+      </div>
+    </div>
+
+    <section class="panel summary" id="summary" aria-live="polite"></section>
+
+    <section class="panel main">
+      <div class="main-head">
+        <h2 class="label">VIX and deviation from SMA200</h2>
+        <div class="legend">
+          <span><i style="background:var(--s-close)"></i>VIX</span>
+          <span><i style="background:var(--s-sma)"></i><span id="smaLegend">SMA200 of ln</span></span>
+        </div>
+        <label class="toggle"><input type="checkbox" id="logToggle" checked> Log VIX scale</label>
+      </div>
+      <div id="chart" class="chart chart-main"></div>
+      <p class="note">Top: VIX and its 200-day average (log scale: each gridline is a doubling). In the ln view the average is the SMA200 of ln VIX shown back in VIX points, i.e. the 200-day geometric mean. Bottom: deviation, shaded by zone. Drag across the chart to zoom; Esc resets.</p>
+    </section>
+
+    <div class="grid">
+      <section class="panel">
+        <h2 class="label">Time in each zone</h2>
+        <div id="zones" class="zones"></div>
+        <p class="note" id="zonesNote"></p>
+      </section>
+
+      <section class="panel">
+        <h2 class="label">Deviation distribution</h2>
+        <div id="dist" class="chart chart-dist"></div>
+        <p class="note" id="distNote"></p>
+      </section>
+
+      <section class="panel wide">
+        <h2 class="label">Monthly average deviation</h2>
+        <div id="heat" class="chart"></div>
+        <p class="note">Color: zone of each month's average. Edge months count only days inside the range.</p>
+      </section>
+
+      <section class="panel wide">
+        <h2 class="label">Box plot</h2>
+        <div id="years" class="chart chart-years"></div>
+        <p class="note">Box: middle 50% of days · line: median · whiskers: low to high. Years with &lt;20 days in range are omitted. Click a year to zoom.</p>
+      </section>
+
+      <section class="panel wide why" id="why">
+        <h2 class="label">Why ln VIX instead of the plain VIX number</h2>
+        <div class="why-cols">
+          <div>
+            <p>The VIX lives on a ratio scale. It has a soft floor around 9 and spikes to 80+ in a crash, so its moves are multiplicative: a jump from 15 to 30 and a fall from 30 to 15 are the same size of move in opposite directions. A plain percentage doesn't see it that way:</p>
+            <ul>
+              <li><b>Lopsided.</b> Below the SMA the percentage can never pass &minus;100%, above it there is no limit. Halving is &minus;50% but doubling is +100%. In ln both are 0.69 from zero: <code>ln(½) = &minus;0.69</code>, <code>ln(2) = +0.69</code>.</li>
+              <li><b>Spikes swamp everything.</b> One panic day such as March 2020 at several times its SMA stretches the axis, the histogram and the box plot so far that ordinary months flatten into a sliver near zero, and drags averages upward.</li>
+              <li><b>The VIX is roughly log-normal.</b> Its logarithm is close to bell-shaped, so ln deviation gives a near-symmetric distribution where zones, averages and percentiles mean what they appear to mean.</li>
+              <li><b>Logs add up.</b> Going from 15 to 30 to 60 is +0.69 then +0.69, a total of +1.39. In percent it is +100% then +100%, a total of +300%.</li>
+              <li><b>The average itself stops lurching.</b> The SMA200 is taken of ln VIX, which is the 200-day geometric mean. A plain average of the raw number jumps after a spike (a few days at 60–80 lift it for the next 200 days), which then makes ordinary readings look calmer than they are. The ln average moves far less.</li>
+            </ul>
+            <p>The deviation is <code>ln VIX − SMA200(ln VIX)</code>, a difference of logs, so it reads like a log ratio: +0.69 means twice the average, &minus;0.69 half of it. Switch <b>Deviation</b> to <b>%</b> above to see the plain version, <code>(VIX − SMA200) / SMA200</code> on the raw number, with zones at the same ratios.</p>
+            <p class="muted">Converting: <code>% = (e<sup>ln</sup> &minus; 1) × 100</code> · <code>ln = ln(1 + % / 100)</code></p>
+          </div>
+          <div>
+            <table class="mini">
+              <caption>Against an average of 20</caption>
+              <thead><tr><th>VIX</th><th>× SMA</th><th>%</th><th>ln</th></tr></thead>
+              <tbody>
+                <tr><td>10</td><td>0.5×</td><td>&minus;50%</td><td>&minus;0.69</td></tr>
+                <tr><td>15</td><td>0.75×</td><td>&minus;25%</td><td>&minus;0.29</td></tr>
+                <tr><td>20</td><td>1×</td><td>0%</td><td>0.00</td></tr>
+                <tr><td>26.7</td><td>1.33×</td><td>+33%</td><td>+0.29</td></tr>
+                <tr><td>40</td><td>2×</td><td>+100%</td><td>+0.69</td></tr>
+                <tr><td>80</td><td>4×</td><td>+300%</td><td>+1.39</td></tr>
+              </tbody>
+            </table>
+            <table class="mini" id="whyStats"></table>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel wide">
+        <details id="tableWrap">
+          <summary><h2 class="label">Data table</h2></summary>
+          <div class="table-actions"><a href="#" id="csv">Download CSV</a> <span class="muted" id="tableInfo"></span></div>
+          <div class="table-scroll"><table id="table"></table></div>
+        </details>
+      </section>
+    </div>
+
+    <footer class="foot">
+      <p id="updated"></p>
+      <p>Data: <a href="https://finance.yahoo.com/quote/%5EVIX/history/" rel="noopener">Yahoo Finance</a> · Concept: <a href="https://bchangdvp.github.io/qqq_sma/" rel="noopener">QQQ vs SMA200</a></p>
+      <p>For informational purposes only. Not investment advice.</p>
+    </footer>
+  </div>
+
+  <script src="assets/vendor/echarts.min.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>

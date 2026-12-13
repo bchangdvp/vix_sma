@@ -1,0 +1,65 @@
+name: Deploy Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main # when called after a data commit, pick up that commit
+
+      - name: Build site
+        run: |
+          mkdir _site
+          cp -r index.html assets data .nojekyll _site/
+          v=$(git rev-parse --short HEAD)
+          sed -i "s#assets/app.js#assets/app.js?v=$v#; s#assets/style.css#assets/style.css?v=$v#; s#echarts.min.js\"#echarts.min.js?v=5.5.1\"#" _site/index.html
+
+      - uses: actions/configure-pages@v5
+
+      # Name the artifact per attempt: "Re-run" otherwise adds a second "github-pages"
+      # artifact to the same run and deploy-pages refuses to pick one.
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+          name: github-pages-${{ github.run_attempt }}
+
+      # GitHub Pages occasionally stalls a deployment until deploy-pages times out.
+      # Give up after 5 minutes instead of 10, then retry once.
+      - name: Deploy
+        id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+          timeout: 300000
+
+      - name: Wait before retry
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+
+      - name: Deploy (retry)
+        id: deploy_retry
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+          timeout: 300000

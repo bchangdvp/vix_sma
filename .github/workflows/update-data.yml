@@ -1,0 +1,57 @@
+name: Update data
+
+on:
+  schedule:
+    # After the US close, plus backups in case GitHub delays or drops a scheduled run.
+    # Runs with no new rows are no-ops (no commit, no deploy).
+    - cron: "30 21 * * 1-5" # 21:30 UTC: ~30-90 min after the 4pm ET close
+    - cron: "30 23 * * 1-5" # 23:30 UTC backup
+    - cron: "0 11 * * 2-6"  # 11:00 UTC next morning, before the US open
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch VIX and rebuild data
+        run: python scripts/update_data.py
+
+      - name: Commit if changed
+        id: commit
+        run: |
+          # update_data.py leaves the file untouched when no rows changed
+          if git diff --quiet -- data/; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          git commit -m "data: update $(date -u +%Y-%m-%d)"
+          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+  # Pushes made with GITHUB_TOKEN don't trigger other workflows, so deploy explicitly.
+  deploy:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    uses: ./.github/workflows/deploy-pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
