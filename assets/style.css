@@ -83,6 +83,7 @@ a:hover { text-decoration: underline; }
 
 /* ---------- header ---------- */
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px 24px; flex-wrap: wrap; margin-bottom: 22px; }
+.head > .palette { margin-left: auto; } /* stays right-aligned when the long subtitle wraps it to its own line */
 .palette { display: flex; align-items: center; gap: 8px; font: 12px var(--mono); color: var(--muted); }
 .seg.seg-sm { box-shadow: none; padding: 2px; }
 .seg.seg-sm button { padding: 3px 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
