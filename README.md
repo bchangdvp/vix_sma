@@ -37,7 +37,7 @@ Converting: `% = (e^ln − 1) × 100`, `ln = ln(1 + % / 100)`.
 - **VIX and deviation**: the VIX with its 200-day average on top, in the same units as the deviation: raw VIX and SMA200 in %, ln VIX and SMA200(ln VIX) in ln, so the bottom line is always the top line minus the average. The deviation is on its own axis below, shaded by zone. Drag across the chart to zoom; Esc resets.
 - **Summary**: the latest close and its zone, plus the average, high and low of the deviation over the selected range.
 - **Time in each zone**: share of trading days, day count and longest run per zone, plus the current run and how many times VIX crossed its average.
-- **Deviation distribution**: histogram (0.05 bins in ln, 5-point bins in %) with the latest value marked and its percentile.
+- **Deviation distribution**: histogram (0.05 bins in ln, 5-point bins in %) with the latest value marked, its percentile, and the skewness and excess kurtosis of the selected range.
 - **Monthly average**: year × month heatmap colored by zone.
 - **Box plot**: one box per year in the selected range. Click a year to zoom.
 - **Why ln**: the explanation above, plus a live ln vs % comparison for the selected range (including skewness and excess kurtosis).

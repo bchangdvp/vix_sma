@@ -74,6 +74,7 @@
     shareOfDays: "% of days",
     latest: "Latest",
     percentile: (v, p, m) => `Latest ${v} is above ${p}% of days in range · median ${m}`,
+    shape: (s, k) => `skewness ${s} · excess kurtosis ${k}`,
     binTip: (a, b, p, n) => `${a} to ${b}<br><b>${p}</b> of days · ${n.toLocaleString()} days`,
     monthAvg: "Average",
     boxTip: s => `High ${s[4]}<br>Upper quartile ${s[3]}<br>Median <b>${s[2]}</b><br>Lower quartile ${s[1]}<br>Low ${s[0]}`,
@@ -207,6 +208,19 @@
     const lo = Math.floor(pos), hi = Math.ceil(pos);
     return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
   }
+
+  // Mean, skewness and excess kurtosis as population moments; skew and kurtosis are 0 for a normal distribution.
+  function moments(v) {
+    const n = v.length, mean = v.reduce((a, b) => a + b, 0) / n;
+    let m2 = 0, m3 = 0, m4 = 0;
+    for (const x of v) {
+      const d = x - mean, d2 = d * d;
+      m2 += d2; m3 += d2 * d; m4 += d2 * d2;
+    }
+    m2 /= n; m3 /= n; m4 /= n;
+    return { mean, skew: m3 / Math.pow(m2, 1.5), kurt: m4 / (m2 * m2) - 3 };
+  }
+  const moment = x => (Number.isFinite(x) ? num(x, 2) : "–");
 
   // Selected range as row indices [start, end).
   function sliceRange() {
@@ -510,7 +524,9 @@
 
     const below = devs.filter(v => v < latest).length;
     const sorted = devs.slice().sort((a, b) => a - b);
-    $("distNote").textContent = t("percentile", f(latest), Math.round((below / n) * 100), f(quantile(sorted, 0.5)));
+    const { skew, kurt } = moments(devs);
+    $("distNote").textContent = t("percentile", f(latest), Math.round((below / n) * 100), f(quantile(sorted, 0.5))) +
+      " · " + t("shape", moment(skew), moment(kurt));
   }
 
   // Monthly and yearly aggregates over the selected slice only.
@@ -637,25 +653,16 @@
   }
 
   // Side-by-side stats for both measures over the selected range: the % column shows the skew.
-  // Skewness and excess kurtosis are population moments; both are 0 for a normal distribution.
   function renderWhy(s, e) {
     const stats = col => {
       const v = [];
       for (let i = s; i < e; i++) v.push(ROWS[i][col]);
       v.sort((a, b) => a - b);
-      const n = v.length, lo = v[0], hi = v[n - 1];
-      const mean = v.reduce((a, b) => a + b, 0) / n;
-      let m2 = 0, m3 = 0, m4 = 0;
-      for (const x of v) {
-        const d = x - mean, d2 = d * d;
-        m2 += d2; m3 += d2 * d; m4 += d2 * d2;
-      }
-      m2 /= n; m3 /= n; m4 /= n;
-      return [lo, hi, mean, quantile(v, 0.5), lo < 0 ? hi / -lo : NaN, m3 / Math.pow(m2, 1.5), m4 / (m2 * m2) - 3];
+      const lo = v[0], hi = v[v.length - 1], m = moments(v);
+      return [lo, hi, m.mean, quantile(v, 0.5), lo < 0 ? hi / -lo : NaN, m.skew, m.kurt];
     };
     const L = stats(3), P = stats(5);
     const ratio = x => (Number.isFinite(x) ? x.toFixed(1) + "×" : "–");
-    const moment = x => (Number.isFinite(x) ? num(x, 2) : "–");
     const fmts = i => (i < 4 ? [MODES.ln.fmt, MODES.pct.fmt] : i === 4 ? [ratio, ratio] : [moment, moment]);
     const rows = t("whyRows").map((name, i) => {
       const [fl, fp] = fmts(i);
