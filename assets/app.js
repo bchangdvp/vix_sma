@@ -15,7 +15,6 @@
   const MINUS = "−";
   const MONO = '"IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace';
   const TABLE_LIMIT = 500;
-  const PALETTE_KEY = "vix-sma-palette";
 
   const sign = v => (v > 0 ? "+" : v < 0 ? MINUS : "");
   // Signed number with d decimals; trims trailing zeros when trim is set (axis labels).
@@ -25,7 +24,9 @@
   };
 
   // The two ways of measuring distance from the SMA. col / smaCol = row indices of the
-  // deviation and of the average it is measured against.
+  // deviation and of the average it is measured against (both in VIX points).
+  // level maps a VIX-point value to the unit the top chart is drawn in, so the bottom
+  // chart is always top line minus average: ln VIX − SMA200(ln VIX), or VIX vs SMA200.
   const MODES = {
     ln: {
       col: 3, smaCol: 2, bin: 0.05, step: 0.25, pad: 0.05, cellW: 38,
@@ -34,8 +35,11 @@
       cell: v => num(v, 2),
       toLn: v => v,
       fromLn: v => v,
+      level: v => Math.log(v),
+      levelFmt: v => v.toFixed(2),
+      levelName: "ln VIX",
       formula: "ln VIX − SMA200(ln VIX)",
-      smaName: "SMA200 of ln",
+      smaName: "SMA200(ln VIX)",
     },
     pct: {
       col: 5, smaCol: 4, bin: 5, step: 25, pad: 5, cellW: 34,
@@ -44,6 +48,9 @@
       cell: v => num(v, 0),
       toLn: v => Math.log1p(v / 100),
       fromLn: v => (Number.isFinite(v) ? Math.expm1(v) * 100 : v),
+      level: v => v,
+      levelFmt: v => v.toFixed(2),
+      levelName: "VIX",
       formula: "(VIX − SMA200) / SMA200",
       smaName: "SMA200",
     },
@@ -57,7 +64,6 @@
     asOf: (from, to) => `From ${from} to ${to}`,
     avg: "Average", high: "High", low: "Low",
     tradingDays: n => `${n.toLocaleString()} trading days`,
-    level: "VIX",
     deviation: "Deviation",
     days: n => `${n.toLocaleString()} days`,
     longest: n => `longest run ${n}d`,
@@ -75,7 +81,7 @@
     cols: ["Date", "Close", "SMA200 of ln", "ln deviation", "SMA200", "% deviation", "Zone"],
     months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
     whyStats: "Selected range",
-    whyRows: ["Low", "High", "Mean", "Median", "High ÷ |Low|"],
+    whyRows: ["Low", "High", "Mean", "Median", "High ÷ |Low|", "Skewness", "Excess kurtosis"],
     updated: g => `Updated ${g}`,
     clear: "Clear custom range",
     loadError: "Could not load data.",
@@ -86,7 +92,7 @@
   let ROWS = [];
   let META = {};
   let VIEW_YEARS = []; // years currently drawn in the box plot
-  const state = { range: DEFAULT_RANGE, lastPreset: DEFAULT_RANGE, mode: "ln" };
+  const state = { range: DEFAULT_RANGE, lastPreset: DEFAULT_RANGE, mode: "pct" };
   const charts = {};
   let lastTap = { key: null, t: 0 };
 
@@ -251,17 +257,8 @@
     setRange({ from, to });
   }
 
-  // Zone colors: "default" (orange/blue) or opt-in "trading" (green/red); CSS swaps the --z* variables.
-  function applyPalette(p) {
-    const trading = p === "trading";
-    if (trading) document.documentElement.dataset.palette = "trading";
-    else delete document.documentElement.dataset.palette;
-    document.querySelectorAll("#paletteSeg button").forEach(b =>
-      b.setAttribute("aria-pressed", String(b.dataset.palette === (trading ? "trading" : "default"))));
-  }
-
   function applyMode(m) {
-    state.mode = MODES[m] ? m : "ln";
+    state.mode = MODES[m] ? m : "pct";
     document.querySelectorAll("#modeSeg button").forEach(b =>
       b.setAttribute("aria-pressed", String(b.dataset.mode === state.mode)));
   }
@@ -301,9 +298,6 @@
     $("ranges").innerHTML = html;
   }
 
-  // The other measure of the same reading, e.g. "= +23.0%" under an ln value.
-  const alt = r => (state.mode === "ln" ? "plain " + MODES.pct.fmt(r[5]) : "ln " + MODES.ln.fmt(r[3]));
-
   // One panel: stats for the selected range, then the latest reading (always the newest close).
   function renderSummary(th, s, e) {
     let sum = 0, hi = s, lo = s;
@@ -323,7 +317,10 @@
       cell(t("low"), f(dev(ROWS[lo])), `${ROWS[lo][0]} · VIX ${lvl(ROWS[lo][1])}`) +
       cell(`${t("latestReading")}: VIX ${lvl(r[1])}`, f(dev(r), state.mode === "ln" ? 3 : 2),
         `<div class="badge"><span class="swatch" style="background:${th.z[b]}"></span>${bandName(b)}</div>` +
-        `${M().smaName}: ${lvl(sma(r))} · ${(r[1] / sma(r)).toFixed(2)}× · ${alt(r)}`, "hero");
+        // Spelled out in the mode's own units so the parts add up to the headline number.
+        (state.mode === "ln"
+          ? `ln VIX ${MODES.ln.levelFmt(Math.log(r[1]))} − ${M().smaName} ${MODES.ln.levelFmt(Math.log(sma(r)))}`
+          : `${M().smaName}: ${lvl(sma(r))} · ${(r[1] / sma(r)).toFixed(2)}×`), "hero");
   }
 
   function renderMain(th, s, e) {
@@ -337,9 +334,11 @@
     [lo, hi] = extent(lo, hi);
     const ax = axisStyle(th);
     const xMin = S[0][6], xMax = S[S.length - 1][6];
-    $("smaLegend").textContent = M().smaName;
+    const { level, levelFmt, levelName, smaName } = M();
+    $("closeLegend").textContent = levelName;
+    $("smaLegend").textContent = smaName;
     const fine = matchMedia("(pointer: fine)").matches;
-    const log = state.mode === "ln";
+    const lnMode = state.mode === "ln";
 
     ch.setOption({
       animation: false,
@@ -352,9 +351,11 @@
           const r = S[ps[0].dataIndex];
           if (!r) return "";
           const b = bandOfRow(r);
-          return `<b>${r[0]}</b><br>${dot(th.close)}VIX <b>${lvl(r[1])}</b><br>${dot(th.sma)}${M().smaName} <b>${lvl(sma(r))}</b><br>` +
-            `${dot(th.z[b])}${t("deviation")} <b>${M().fmt(dev(r), state.mode === "ln" ? 3 : 1)}</b> · ${bandName(b)}<br>` +
-            `<span style="opacity:.7">${alt(r)}</span>`;
+          // ln view: the chart's own units, with VIX points alongside for reference.
+          const pts = v => (lnMode ? ` <span style="opacity:.7">· ${lvl(v)}</span>` : "");
+          return `<b>${r[0]}</b><br>${dot(th.close)}${levelName} <b>${levelFmt(level(r[1]))}</b>${pts(r[1])}<br>` +
+            `${dot(th.sma)}${smaName} <b>${levelFmt(level(sma(r)))}</b>${pts(sma(r))}<br>` +
+            `${dot(th.z[b])}${t("deviation")} <b>${M().fmt(dev(r), state.mode === "ln" ? 3 : 1)}</b> · ${bandName(b)}`;
         },
       },
       grid: [
@@ -367,12 +368,12 @@
       ],
       yAxis: [
         {
-          // Follows the ln | % switch: ln uses a log base 2 axis, so each gridline is a
-          // doubling of the VIX (8, 16, 32, 64); % shows the raw number on a linear axis.
-          type: log ? "log" : "value", logBase: 2, gridIndex: 0, scale: true, name: t("level"), ...ax,
-          min: v => (log ? v.min * 0.92 : Math.max(0, Math.floor(v.min * 0.9))),
-          max: v => (log ? v.max * 1.06 : Math.ceil(v.max * 1.04)),
-          axisLabel: { ...ax.axisLabel, showMinLabel: false, showMaxLabel: false, formatter: v => String(Math.round(v)) },
+          // Follows the ln | % switch: ln VIX and SMA200(ln VIX) on a linear axis (a step of
+          // 0.69 is a doubling), or the raw VIX and its plain SMA200.
+          type: "value", gridIndex: 0, scale: true, name: levelName, ...ax,
+          min: v => (lnMode ? Math.floor((v.min - 0.05) * 4) / 4 : Math.max(0, Math.floor(v.min * 0.9))),
+          max: v => (lnMode ? Math.ceil((v.max + 0.05) * 4) / 4 : Math.ceil(v.max * 1.04)),
+          axisLabel: { ...ax.axisLabel, showMinLabel: false, showMaxLabel: false, formatter: v => (lnMode ? String(+v.toFixed(2)) : String(Math.round(v))) },
         },
         {
           type: "value", gridIndex: 1, min: lo, max: hi, name: M().formula, ...ax,
@@ -388,12 +389,12 @@
       toolbox: { show: false, feature: { brush: { type: ["lineX"] } } },
       series: [
         {
-          name: "VIX", type: "line", xAxisIndex: 0, yAxisIndex: 0, showSymbol: false,
-          data: S.map(r => [r[6], r[1]]), lineStyle: { width: 1.5, color: th.close }, itemStyle: { color: th.close },
+          name: levelName, type: "line", xAxisIndex: 0, yAxisIndex: 0, showSymbol: false,
+          data: S.map(r => [r[6], level(r[1])]), lineStyle: { width: 1.5, color: th.close }, itemStyle: { color: th.close },
         },
         {
-          name: M().smaName, type: "line", xAxisIndex: 0, yAxisIndex: 0, showSymbol: false,
-          data: S.map(r => [r[6], sma(r)]), lineStyle: { width: 2, color: th.sma }, itemStyle: { color: th.sma },
+          name: smaName, type: "line", xAxisIndex: 0, yAxisIndex: 0, showSymbol: false,
+          data: S.map(r => [r[6], level(sma(r))]), lineStyle: { width: 2, color: th.sma }, itemStyle: { color: th.sma },
         },
         {
           name: t("deviation"), type: "line", xAxisIndex: 1, yAxisIndex: 1, showSymbol: false,
@@ -636,19 +637,30 @@
   }
 
   // Side-by-side stats for both measures over the selected range: the % column shows the skew.
+  // Skewness and excess kurtosis are population moments; both are 0 for a normal distribution.
   function renderWhy(s, e) {
     const stats = col => {
       const v = [];
       for (let i = s; i < e; i++) v.push(ROWS[i][col]);
       v.sort((a, b) => a - b);
-      const lo = v[0], hi = v[v.length - 1];
-      return [lo, hi, v.reduce((a, b) => a + b, 0) / v.length, quantile(v, 0.5), lo < 0 ? hi / -lo : NaN];
+      const n = v.length, lo = v[0], hi = v[n - 1];
+      const mean = v.reduce((a, b) => a + b, 0) / n;
+      let m2 = 0, m3 = 0, m4 = 0;
+      for (const x of v) {
+        const d = x - mean, d2 = d * d;
+        m2 += d2; m3 += d2 * d; m4 += d2 * d2;
+      }
+      m2 /= n; m3 /= n; m4 /= n;
+      return [lo, hi, mean, quantile(v, 0.5), lo < 0 ? hi / -lo : NaN, m3 / Math.pow(m2, 1.5), m4 / (m2 * m2) - 3];
     };
     const L = stats(3), P = stats(5);
     const ratio = x => (Number.isFinite(x) ? x.toFixed(1) + "×" : "–");
-    const rows = t("whyRows").map((name, i) => i < 4
-      ? `<tr><td>${name}</td><td>${MODES.ln.fmt(L[i])}</td><td>${MODES.pct.fmt(P[i])}</td></tr>`
-      : `<tr><td>${name}</td><td>${ratio(L[i])}</td><td>${ratio(P[i])}</td></tr>`).join("");
+    const moment = x => (Number.isFinite(x) ? num(x, 2) : "–");
+    const fmts = i => (i < 4 ? [MODES.ln.fmt, MODES.pct.fmt] : i === 4 ? [ratio, ratio] : [moment, moment]);
+    const rows = t("whyRows").map((name, i) => {
+      const [fl, fp] = fmts(i);
+      return `<tr><td>${name}</td><td>${fl(L[i])}</td><td>${fp(P[i])}</td></tr>`;
+    }).join("");
     $("whyStats").innerHTML =
       `<caption>${t("whyStats")}: ${ROWS[s][0]} → ${ROWS[e - 1][0]}</caption>` +
       `<thead><tr><th></th><th>ln</th><th>%</th></tr></thead><tbody>${rows}</tbody>`;
@@ -690,14 +702,7 @@
       if (btn.hasAttribute("data-clear")) setRange(state.lastPreset);
       else if (btn.dataset.k) setRange(btn.dataset.k);
     });
-    $("paletteSeg").addEventListener("click", ev => {
-      const btn = ev.target.closest("button");
-      if (!btn) return;
-      applyPalette(btn.dataset.palette);
-      localStorage.setItem(PALETTE_KEY, btn.dataset.palette);
-      render();
-    });
-    // ln is always the default on load; % is there to compare against.
+    // % is always the default on load; ln is there to compare against.
     $("modeSeg").addEventListener("click", ev => {
       const btn = ev.target.closest("button");
       if (!btn || btn.dataset.mode === state.mode) return;
@@ -744,8 +749,7 @@
   }
 
   async function init() {
-    applyPalette(localStorage.getItem(PALETTE_KEY));
-    applyMode("ln");
+    applyMode("pct");
     try {
       await ensureEcharts();
       const res = await fetch("data/vix-sma200.json", { cache: "no-cache" });

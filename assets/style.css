@@ -46,26 +46,6 @@
   }
 }
 
-/* Opt-in "trading colors": green below the SMA (calm), red above (fear), since a rising
-   VIX is bad news for stocks. The green leans teal so red-green colorblind readers keep
-   some separation; zones are always labeled too. */
-:root[data-palette="trading"] {
-  --z0: #0e5e53;
-  --z1: #6fc2b0;
-  --z2: #f0958a;
-  --z3: #c23a2e;
-  --z4: #8a1f16;
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-palette="trading"] {
-    --z0: #7fd1c0;
-    --z1: #175e54;
-    --z2: #8f2f26;
-    --z3: #d0493c;
-    --z4: #f0857a;
-  }
-}
-
 * { box-sizing: border-box; }
 
 body {
@@ -83,12 +63,11 @@ a:hover { text-decoration: underline; }
 
 /* ---------- header ---------- */
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px 24px; flex-wrap: wrap; margin-bottom: 22px; }
-.head > .palette { margin-left: auto; } /* stays right-aligned when the long subtitle wraps it to its own line */
-.palette { display: flex; align-items: center; gap: 8px; font: 12px var(--mono); color: var(--muted); }
+/* Level with the last subtitle line; stays right-aligned when the subtitle wraps it below. */
+.head > .control { margin-left: auto; }
+.control { display: flex; align-items: center; gap: 8px; font: 12px var(--mono); color: var(--muted); }
 .seg.seg-sm { box-shadow: none; padding: 2px; }
 .seg.seg-sm button { padding: 3px 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
-.pair { display: inline-flex; gap: 2px; }
-.pair b { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 .eyebrow {
   font: 600 12px var(--mono);
   letter-spacing: 0.08em;
@@ -150,11 +129,10 @@ h1 { margin: 0 0 6px; font-size: 30px; font-weight: 600; letter-spacing: -0.015e
 }
 .chip button { border: 0; padding: 0 6px; background: none; color: inherit; cursor: pointer; font: inherit; }
 .toolbar .asof { font: 12px var(--mono); color: var(--muted); }
-.toolbar-right { display: inline-flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 #modeSeg button { min-width: 38px; justify-content: center; }
 
 /* ---------- summary: range stats + latest reading in one panel ---------- */
-.summary { display: grid; grid-template-columns: repeat(3, 1fr) 1.3fr; padding: 0; }
+.summary { display: grid; grid-template-columns: repeat(3, 1fr) 1.5fr; padding: 0; }
 .summary > div { padding: 18px 20px; border-left: 1px solid var(--border); min-width: 0; }
 .summary > div:first-child { border-left: 0; }
 .summary .k { font: 600 11px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
@@ -171,8 +149,6 @@ h1 { margin: 0 0 6px; font-size: 30px; font-weight: 600; letter-spacing: -0.015e
 .legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 16px; height: 2px; display: inline-block; }
-.toggle { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.toggle input { accent-color: var(--accent); }
 
 .chart { width: 100%; }
 .chart-main { height: 560px; }
@@ -235,8 +211,7 @@ table.mini th { position: static; }
 }
 
 @media (max-width: 720px) {
-  .wrap { padding: 22px 14px 32px; }
-  h1 { font-size: 24px; }
+  .wrap { padding: 22px 14px 32px; }  h1 { font-size: 24px; }
   .grid { grid-template-columns: 1fr; }
   .why-cols { grid-template-columns: 1fr; }
   .chart-main { height: 440px; }

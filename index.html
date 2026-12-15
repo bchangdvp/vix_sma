@@ -16,29 +16,20 @@
       <div>
         <p class="eyebrow">Cboe Volatility Index · Trend distance</p>
         <h1>VIX vs 200-day SMA</h1>
-        <p class="sub">How far the VIX's daily close sits above or below its 200-day simple moving average, measured in logs: <code>ln VIX − SMA200(ln VIX)</code>. <a href="#why" data-why>Why ln?</a></p>
+        <p class="sub">How far the VIX's daily close sits above or below its 200-day simple moving average:<br>as a plain percentage, <code>(VIX − SMA200) / SMA200</code>, or in logs, <code>ln VIX − SMA200(ln VIX)</code>. <a href="#why" data-why>Why ln?</a></p>
       </div>
-      <div class="palette" role="group" aria-label="Zone colors">
-        <span>Zone colors</span>
-        <span class="seg seg-sm" id="paletteSeg">
-          <button type="button" data-palette="default" aria-pressed="true" title="Orange below / blue above (colorblind-friendly)"><span class="pair"><b style="background:#ec9468"></b><b style="background:#3987e5"></b></span>Default</button>
-          <button type="button" data-palette="trading" aria-pressed="false" title="Green below / red above: a VIX spike is bad news for stocks"><span class="pair"><b style="background:#22917f"></b><b style="background:#c23a2e"></b></span>Trading</button>
+      <div class="control" role="group" aria-label="Deviation measure">
+        <span>Deviation</span>
+        <span class="seg seg-sm" id="modeSeg">
+          <button type="button" data-mode="ln" aria-pressed="false" title="ln VIX − SMA200(ln VIX): doubling and halving are equally far from 0">ln</button>
+          <button type="button" data-mode="pct" aria-pressed="true" title="(VIX − SMA200) / SMA200: the plain percentage, skewed by spikes">%</button>
         </span>
       </div>
     </header>
 
     <div class="toolbar">
       <nav class="ranges" id="ranges" aria-label="Time range"></nav>
-      <div class="toolbar-right">
-        <span class="palette" role="group" aria-label="Deviation measure">
-          <span>Deviation</span>
-          <span class="seg seg-sm" id="modeSeg">
-            <button type="button" data-mode="ln" aria-pressed="true" title="ln VIX − SMA200(ln VIX): doubling and halving are equally far from 0">ln</button>
-            <button type="button" data-mode="pct" aria-pressed="false" title="(VIX − SMA200) / SMA200: the plain percentage, skewed by spikes">%</button>
-          </span>
-        </span>
-        <span class="asof" id="asof"></span>
-      </div>
+      <span class="asof" id="asof"></span>
     </div>
 
     <section class="panel summary" id="summary" aria-live="polite"></section>
@@ -47,11 +38,12 @@
       <div class="main-head">
         <h2 class="label">VIX and deviation from SMA200</h2>
         <div class="legend">
-          <span><i style="background:var(--s-close)"></i>VIX</span>
-          <span><i style="background:var(--s-sma)"></i><span id="smaLegend">SMA200 of ln</span></span>
-        </div>      </div>
+          <span><i style="background:var(--s-close)"></i><span id="closeLegend">VIX</span></span>
+          <span><i style="background:var(--s-sma)"></i><span id="smaLegend">SMA200</span></span>
+        </div>
+      </div>
       <div id="chart" class="chart chart-main"></div>
-      <p class="note">Top: VIX and its 200-day average. In the ln view the axis is logarithmic (each gridline is a doubling) and the average is the SMA200 of ln VIX shown back in VIX points, i.e. the 200-day geometric mean; the % view shows the raw VIX and its plain SMA200 on a linear axis. Bottom: deviation, shaded by zone. Drag across the chart to zoom; Esc resets.</p>
+      <p class="note">Top: the VIX and its 200-day average, in the same units as the deviation below. The % view shows the raw VIX and its plain SMA200 (arithmetic mean); the ln view shows ln VIX and SMA200(ln VIX), where a step of 0.69 is a doubling and e<sup>SMA200(ln VIX)</sup> is the 200-day geometric mean. Bottom: deviation, shaded by zone. Drag across the chart to zoom; Esc resets.</p>
     </section>
 
     <div class="grid">
@@ -87,11 +79,12 @@
             <ul>
               <li><b>Lopsided.</b> Below the SMA the percentage can never pass &minus;100%, above it there is no limit. Halving is &minus;50% but doubling is +100%. In ln both are 0.69 from zero: <code>ln(½) = &minus;0.69</code>, <code>ln(2) = +0.69</code>.</li>
               <li><b>Spikes swamp everything.</b> One panic day such as March 2020 at several times its SMA stretches the axis, the histogram and the box plot so far that ordinary months flatten into a sliver near zero, and drags averages upward.</li>
-              <li><b>The VIX is roughly log-normal.</b> Its logarithm is close to bell-shaped, so ln deviation gives a near-symmetric distribution where zones, averages and percentiles mean what they appear to mean.</li>
+              <li><b>The VIX is roughly log-normal.</b> Its logarithm is much closer to bell-shaped, so zones, averages and percentiles mean more nearly what they appear to mean.</li>
+              <li><b>Skewness and kurtosis drop.</b> Skewness measures lopsidedness (how much longer the right tail is than the left); excess kurtosis measures how fat the tails are compared with a normal distribution. Both are 0 for a bell curve. Over the last 30 years the % deviation has skewness about 3.2 and excess kurtosis about 20, so rare spikes dominate the variance. In ln they fall to about 1.3 and 3.2. Still right-skewed and fat-tailed (panics are real), but the mean and standard deviation describe typical days again. The table on the right shows both for the selected range.</li>
               <li><b>Logs add up.</b> Going from 15 to 30 to 60 is +0.69 then +0.69, a total of +1.39. In percent it is +100% then +100%, a total of +300%.</li>
               <li><b>The average itself stops lurching.</b> The SMA200 is taken of ln VIX, which is the 200-day geometric mean. A plain average of the raw number jumps after a spike (a few days at 60–80 lift it for the next 200 days), which then makes ordinary readings look calmer than they are. The ln average moves far less.</li>
             </ul>
-            <p>The deviation is <code>ln VIX − SMA200(ln VIX)</code>, a difference of logs, so it reads like a log ratio: +0.69 means twice the average, &minus;0.69 half of it. Switch <b>Deviation</b> to <b>%</b> above to see the plain version, <code>(VIX − SMA200) / SMA200</code> on the raw number, with zones at the same ratios.</p>
+            <p>The deviation is <code>ln VIX − SMA200(ln VIX)</code>, a difference of logs, so it reads like a log ratio: +0.69 means twice the average, &minus;0.69 half of it. The page opens in the plain version, <code>(VIX − SMA200) / SMA200</code> on the raw number; switch <b>Deviation</b> to <b>ln</b> above to see every chart in logs, with zones at the same ratios.</p>
             <p class="muted">Converting: <code>% = (e<sup>ln</sup> &minus; 1) × 100</code> · <code>ln = ln(1 + % / 100)</code></p>
           </div>
           <div>
