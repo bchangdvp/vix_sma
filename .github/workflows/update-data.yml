@@ -2,11 +2,12 @@ name: Update data
 
 on:
   schedule:
-    # After the US close, plus backups in case GitHub delays or drops a scheduled run.
-    # Runs with no new rows are no-ops (no commit, no deploy).
-    - cron: "30 21 * * 1-5" # 21:30 UTC: ~30-90 min after the 4pm ET close
-    - cron: "30 23 * * 1-5" # 23:30 UTC backup
-    - cron: "0 11 * * 2-6"  # 11:00 UTC next morning, before the US open
+    # Late evening New York time after each session, plus a next-morning backup before the
+    # open in case Cboe is late or GitHub delays or drops the first run. Both store the
+    # same session's close; the backup is a no-op when the first run worked (no commit,
+    # no deploy). Cron is UTC, so the times shift an hour with US daylight saving.
+    - cron: "30 4 * * 2-6"  # 04:30 UTC: 23:30 EST / 00:30 EDT
+    - cron: "0 12 * * 2-6"  # 12:00 UTC backup: 07:00 EST / 08:00 EDT, before the 09:30 open
   workflow_dispatch:
 
 permissions:

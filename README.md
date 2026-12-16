@@ -57,11 +57,11 @@ Zone colors: orange below / blue above (colorblind-friendly).
 
 ## Data
 
-`scripts/update_data.py` (standard library only) pulls ^VIX daily closes from Yahoo Finance. It writes `data/vix-sma200.json` as `[date, close, ln_sma200, ln_dev, sma200, pct_dev]` rows, where `ln_sma200 = exp(SMA200(ln close))`. The file keeps the full history from 1990-10-15, the first day with a full 200-day window (VIX history begins 1990-01-02). The page shows at most the last 30 years: the range presets are 1Y, 2Y, 5Y, 10Y, 20Y and 30Y, custom ranges can't reach further back, and old `#max` links open 30Y. The script refuses to write if dates are out of order, the row count shrinks, or the latest date moves backwards.
+`scripts/update_data.py` (standard library only) pulls official VIX daily closes from Cboe's [`VIX_History.csv`](https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv) (today's session is only stored after the close). Days the NYSE was closed are dropped (since 2022 Cboe also publishes VIX values on market holidays), and four early trading days missing from Cboe's file are filled in. It writes `data/vix-sma200.json` as `[date, close, ln_sma200, ln_dev, sma200, pct_dev]` rows, where `ln_sma200 = exp(SMA200(ln close))`. The file keeps the full history from 1990-10-15, the first day with a full 200-day window (VIX history begins 1990-01-02). The page shows at most the last 30 years: the range presets are 1Y, 2Y, 5Y, 10Y, 20Y and 30Y, custom ranges can't reach further back, and old `#max` links open 30Y. The script refuses to write if dates are out of order, the row count shrinks, or the latest date moves backwards (`--force` overrides the last two after a deliberate change).
 
 ## Automation
 
-- `.github/workflows/update-data.yml` runs after the US close (21:30 UTC), with backups at 23:30 UTC and 11:00 UTC. It commits new data if anything changed, then deploys.
+- `.github/workflows/update-data.yml` runs late each trading evening (04:30 UTC: 23:30 New York time in winter) with a backup the next morning before the open (12:00 UTC: 07:00 New York time in winter), so each close is on the page before the next session starts. It commits new data if anything changed, then deploys.
 - `.github/workflows/deploy-pages.yml` publishes `index.html`, `assets/` and `data/` to GitHub Pages on every push to `main`.
 
 One-time setup: in the repo's **Settings → Pages**, set **Source** to **GitHub Actions**.

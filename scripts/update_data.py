@@ -1,84 +1,154 @@
 """Fetch VIX daily closes and measure how far each close sits from its 200-day average.
 
 Writes data/vix-sma200.json as compact rows: [date, close, ln_sma, ln_dev, sma, pct_dev].
-The default view works in log space:
+The log version:
     ln_dev  = ln(close) - SMA200(ln close)       (symmetric for spikes and lulls)
     ln_sma  = exp(SMA200(ln close))              (that average back in VIX points: the 200-day geometric mean)
-The plain arithmetic version is kept for comparison:
+The plain arithmetic version (the page's default view):
     sma     = SMA200(close)
     pct_dev = (close - sma) / sma * 100
 Standard library only, so the GitHub Action needs no pip install.
 
-Only finished sessions are stored: while the market is open, Yahoo's in-progress bar
-for today is dropped, so a late-running job never saves an intraday price as a close.
-If Yahoo leaves a past close blank, the official close from the quote fills the newest
-bar when possible, otherwise the close already stored for that day is kept.
+Source: Cboe's official VIX history (the index publisher), one row per finished session.
+Only finished sessions are stored: today's row (New York date) is skipped until after
+the close, so a run that lands mid-session never saves an intraday value.
+
+Cboe's file needs two corrections to line up with US stock trading days:
+  - since 2022 the VIX is also calculated on market holidays (extended hours), and the
+    2004-06-11 closure has a flat placeholder row: days the NYSE was closed are dropped
+  - four early trading days are missing: their closes are filled from MISSING_CLOSES
 
 Safety checks:
-  - dates must be strictly increasing (no duplicates, no reordering): hard failure
+  - dates must be strictly increasing and every close a positive number: hard failure
   - fewer rows than the existing file, or a latest date that moves backwards, means
-    Yahoo returned incomplete data: the existing file is kept and a warning is logged
+    Cboe returned incomplete data: the existing file is kept and a warning is logged
+    (pass --force to write anyway, e.g. after a deliberate source change)
 """
 
+import csv
+import io
 import json
 import math
 import sys
 import time
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 
 SYMBOL = "^VIX"
 WINDOW = 200
 OUT = Path(__file__).resolve().parent.parent / "data" / "vix-sma200.json"
-HOSTS = ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]
-# Yahoo stamps ^VIX daily bars at 02:00 Chicago time (07:00 or 08:00 UTC), so a fixed
-# UTC-5 offset always lands on the right trading date (DST or not) without needing tzdata.
+URL = "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
+# New York time as a fixed UTC-5 offset (no tzdata needed); during daylight saving it
+# reads an hour behind, which only makes the after-close check more conservative.
 NY = timezone(timedelta(hours=-5))
+
+# Trading days absent from Cboe's file (closes as published by Yahoo Finance).
+MISSING_CLOSES = {"1991-03-01": 21.23, "1997-01-31": 19.47, "1997-11-26": 28.95, "1999-12-31": 24.64}
+# One-off NYSE closures that no holiday rule covers (since 1990).
+SPECIAL_CLOSURES = {
+    "1994-04-27",                                            # Nixon funeral
+    "2001-09-11", "2001-09-12", "2001-09-13", "2001-09-14",  # September 11
+    "2004-06-11",                                            # Reagan funeral
+    "2007-01-02",                                            # Ford funeral
+    "2012-10-29", "2012-10-30",                              # Hurricane Sandy
+    "2018-12-05",                                            # G.H.W. Bush funeral
+    "2025-01-09",                                            # Carter funeral
+}
+
+
+def _nth_weekday(y, m, wd, n):
+    """n-th weekday wd (Mon=0) of a month; n=-1 for the last one."""
+    if n > 0:
+        d = date(y, m, 1)
+        return d + timedelta(days=(wd - d.weekday()) % 7 + 7 * (n - 1))
+    d = date(y, m + 1, 1) - timedelta(days=1)
+    return d - timedelta(days=(d.weekday() - wd) % 7)
+
+
+def _observed(d):
+    """Saturday holidays move to Friday, Sunday holidays to Monday."""
+    return d - timedelta(days=1) if d.weekday() == 5 else d + timedelta(days=1) if d.weekday() == 6 else d
+
+
+def _easter(y):
+    """Gregorian Easter Sunday (anonymous algorithm)."""
+    a, b, c = y % 19, y // 100, y % 100
+    d, e = b // 4, b % 4
+    g = (8 * b + 13) // 25
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    return date(y, month, (h + l - 7 * m + 114) % 31 + 1)
+
+
+@lru_cache(maxsize=None)
+def nyse_holidays(y):
+    days = {
+        _nth_weekday(y, 2, 0, 3),               # Washington's Birthday
+        _easter(y) - timedelta(days=2),         # Good Friday
+        _nth_weekday(y, 5, 0, -1),              # Memorial Day
+        _observed(date(y, 7, 4)),               # Independence Day
+        _nth_weekday(y, 9, 0, 1),               # Labor Day
+        _nth_weekday(y, 11, 3, 4),              # Thanksgiving
+        _observed(date(y, 12, 25)),             # Christmas
+    }
+    if date(y, 1, 1).weekday() != 5:            # a Saturday New Year's Day is not moved back into December
+        days.add(_observed(date(y, 1, 1)))
+    if y >= 1998:
+        days.add(_nth_weekday(y, 1, 0, 3))      # Martin Luther King Jr. Day
+    if y >= 2022:
+        days.add(_observed(date(y, 6, 19)))     # Juneteenth
+    return days
+
+
+def is_trading_day(iso):
+    d = date.fromisoformat(iso)
+    return d.weekday() < 5 and d not in nyse_holidays(d.year) and iso not in SPECIAL_CLOSURES
 
 
 def fetch_closes():
-    path = f"/v8/finance/chart/%5EVIX?period1=0&period2={int(time.time())}&interval=1d"
+    req = urllib.request.Request(URL, headers={"User-Agent": "Mozilla/5.0"})
     last_err = None
     for attempt in range(3):
-        for host in HOSTS:
-            req = urllib.request.Request(f"https://{host}{path}", headers={"User-Agent": "Mozilla/5.0"})
-            try:
-                with urllib.request.urlopen(req, timeout=30) as r:
-                    result = json.load(r)["chart"]["result"][0]
-                break
-            except Exception as e:  # network errors, rate limits, malformed payloads
-                last_err = e
-        else:
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                text = r.read().decode("utf-8-sig")
+            break
+        except Exception as e:  # network errors, rate limits
+            last_err = e
             time.sleep(5 * (attempt + 1))
-            continue
-        break
     else:
-        raise RuntimeError(f"Yahoo fetch failed: {last_err}")
+        raise RuntimeError(f"Cboe fetch failed: {last_err}")
 
-    day_of = lambda ts: datetime.fromtimestamp(ts, NY).date().isoformat()
+    now = datetime.now(NY)
+    # Today's row counts only once the session is over (VIX closes 16:15 ET; 17:00 on the
+    # fixed UTC-5 clock is 17:00 EST or 18:00 EDT). Before that the file ends at the last finished session.
+    cutoff = now.date().isoformat()
+    if now.hour >= 17:
+        cutoff = (now.date() + timedelta(days=1)).isoformat()
     closes = []
-    for ts, c in zip(result["timestamp"], result["indicators"]["quote"][0]["close"]):
-        if c is None or c <= 0:  # ln needs a positive close
-            c = None
-        day = day_of(ts)
-        if closes and closes[-1][0] == day:  # Yahoo occasionally repeats the live bar
-            closes[-1] = (day, c)
-        else:
-            closes.append((day, c))
-
-    meta = result.get("meta", {})
-    # While a session is in progress Yahoo already lists a bar for it; that price is not a close yet.
-    session_end = meta.get("currentTradingPeriod", {}).get("regular", {}).get("end")
-    if session_end and time.time() < session_end and closes and closes[-1][0] == day_of(session_end):
-        closes.pop()
-    # Yahoo sometimes leaves the newest finished bar's close empty for a while; the quote's
-    # regularMarketPrice stamped on that same day (at the session close) is the official close.
-    if closes and closes[-1][1] is None:
-        t, price = meta.get("regularMarketTime"), meta.get("regularMarketPrice")
-        if t and price and day_of(t) == closes[-1][0]:
-            closes[-1] = (closes[-1][0], price)
-    return closes  # may still contain None closes; main() fills them from the stored file
+    for rec in csv.DictReader(io.StringIO(text)):
+        if not rec.get("DATE"):
+            continue
+        day = datetime.strptime(rec["DATE"].strip(), "%m/%d/%Y").date().isoformat()
+        if day >= cutoff:  # session not finished yet
+            continue
+        if not is_trading_day(day):  # holiday / closure rows: the VIX moved, stocks didn't trade
+            continue
+        try:
+            c = float(rec["CLOSE"])
+        except (TypeError, ValueError):
+            sys.exit(f"unreadable close for {day}: {rec.get('CLOSE')!r}")
+        if c <= 0:  # ln needs a positive close
+            sys.exit(f"non-positive close for {day}: {c}")
+        closes.append((day, c))
+    have = {d for d, _ in closes}
+    closes += [(d, c) for d, c in MISSING_CLOSES.items() if d not in have]
+    return sorted(closes)
 
 
 def build_rows(closes):
@@ -111,16 +181,15 @@ def validate(rows, old):
 
 def main():
     old = json.loads(OUT.read_text(encoding="utf-8"))["data"] if OUT.exists() else []
-    # A close Yahoo has blanked out is taken from the stored file when we already have that day.
-    stored = {r[0]: r[1] for r in old}
-    closes = [(day, c if c is not None else stored.get(day)) for day, c in fetch_closes()]
-    rows = build_rows([(day, c) for day, c in closes if c is not None])
+    rows = build_rows(fetch_closes())
     if not rows:
         sys.exit("no data")
     problem = validate(rows, old)
-    if problem:
+    if problem and "--force" in sys.argv[1:]:
+        print(f"::warning::{problem}; writing anyway (--force)")
+    elif problem:
         # Shown as a warning annotation on the GitHub Actions run; the next run will try again.
-        print(f"::warning::Yahoo returned incomplete data ({problem}); keeping the existing file")
+        print(f"::warning::Cboe returned incomplete data ({problem}); keeping the existing file")
         return
     if rows == old:
         print(f"no change ({len(rows)} rows through {rows[-1][0]})")
