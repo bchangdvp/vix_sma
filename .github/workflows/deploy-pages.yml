@@ -22,7 +22,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: main # when called after a data commit, pick up that commit
 
@@ -33,13 +33,14 @@ jobs:
           v=$(git rev-parse --short HEAD)
           sed -i "s#assets/app.js#assets/app.js?v=$v#; s#assets/style.css#assets/style.css?v=$v#; s#echarts.min.js\"#echarts.min.js?v=5.5.1\"#" _site/index.html
 
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
 
       # Name the artifact per attempt: "Re-run" otherwise adds a second "github-pages"
       # artifact to the same run and deploy-pages refuses to pick one.
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+          include-hidden-files: true # keep .nojekyll
           name: github-pages-${{ github.run_attempt }}
 
       # GitHub Pages occasionally stalls a deployment until deploy-pages times out.
@@ -47,7 +48,7 @@ jobs:
       - name: Deploy
         id: deploy
         continue-on-error: true
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
           timeout: 300000
@@ -59,7 +60,7 @@ jobs:
       - name: Deploy (retry)
         id: deploy_retry
         if: steps.deploy.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
           timeout: 300000

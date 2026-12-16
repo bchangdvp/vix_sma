@@ -9,10 +9,15 @@ The plain arithmetic version is kept for comparison:
     pct_dev = (close - sma) / sma * 100
 Standard library only, so the GitHub Action needs no pip install.
 
-Safety checks (nothing is written and the script exits non-zero if any fail):
-  - dates must be strictly increasing (no duplicates, no reordering)
-  - the new file must not have fewer rows than the existing one
-  - the latest date must not move backwards
+Only finished sessions are stored: while the market is open, Yahoo's in-progress bar
+for today is dropped, so a late-running job never saves an intraday price as a close.
+If Yahoo leaves a past close blank, the official close from the quote fills the newest
+bar when possible, otherwise the close already stored for that day is kept.
+
+Safety checks:
+  - dates must be strictly increasing (no duplicates, no reordering): hard failure
+  - fewer rows than the existing file, or a latest date that moves backwards, means
+    Yahoo returned incomplete data: the existing file is kept and a warning is logged
 """
 
 import json
@@ -51,16 +56,29 @@ def fetch_closes():
     else:
         raise RuntimeError(f"Yahoo fetch failed: {last_err}")
 
+    day_of = lambda ts: datetime.fromtimestamp(ts, NY).date().isoformat()
     closes = []
     for ts, c in zip(result["timestamp"], result["indicators"]["quote"][0]["close"]):
         if c is None or c <= 0:  # ln needs a positive close
-            continue
-        day = datetime.fromtimestamp(ts, NY).date().isoformat()
+            c = None
+        day = day_of(ts)
         if closes and closes[-1][0] == day:  # Yahoo occasionally repeats the live bar
             closes[-1] = (day, c)
         else:
             closes.append((day, c))
-    return closes
+
+    meta = result.get("meta", {})
+    # While a session is in progress Yahoo already lists a bar for it; that price is not a close yet.
+    session_end = meta.get("currentTradingPeriod", {}).get("regular", {}).get("end")
+    if session_end and time.time() < session_end and closes and closes[-1][0] == day_of(session_end):
+        closes.pop()
+    # Yahoo sometimes leaves the newest finished bar's close empty for a while; the quote's
+    # regularMarketPrice stamped on that same day (at the session close) is the official close.
+    if closes and closes[-1][1] is None:
+        t, price = meta.get("regularMarketTime"), meta.get("regularMarketPrice")
+        if t and price and day_of(t) == closes[-1][0]:
+            closes[-1] = (closes[-1][0], price)
+    return closes  # may still contain None closes; main() fills them from the stored file
 
 
 def build_rows(closes):
@@ -80,21 +98,30 @@ def build_rows(closes):
 
 
 def validate(rows, old):
+    """Hard-fail on malformed data; return a reason string if the fetch looks incomplete."""
     for a, b in zip(rows, rows[1:]):
         if a[0] >= b[0]:
             sys.exit(f"dates not strictly increasing: {a[0]} -> {b[0]}")
     if len(rows) < len(old):
-        sys.exit(f"row count shrank: {len(old)} -> {len(rows)}")
+        return f"row count would shrink: {len(old)} -> {len(rows)}"
     if old and rows[-1][0] < old[-1][0]:
-        sys.exit(f"latest date moved backwards: {old[-1][0]} -> {rows[-1][0]}")
+        return f"latest date would move backwards: {old[-1][0]} -> {rows[-1][0]}"
+    return None
 
 
 def main():
-    rows = build_rows(fetch_closes())
+    old = json.loads(OUT.read_text(encoding="utf-8"))["data"] if OUT.exists() else []
+    # A close Yahoo has blanked out is taken from the stored file when we already have that day.
+    stored = {r[0]: r[1] for r in old}
+    closes = [(day, c if c is not None else stored.get(day)) for day, c in fetch_closes()]
+    rows = build_rows([(day, c) for day, c in closes if c is not None])
     if not rows:
         sys.exit("no data")
-    old = json.loads(OUT.read_text(encoding="utf-8"))["data"] if OUT.exists() else []
-    validate(rows, old)
+    problem = validate(rows, old)
+    if problem:
+        # Shown as a warning annotation on the GitHub Actions run; the next run will try again.
+        print(f"::warning::Yahoo returned incomplete data ({problem}); keeping the existing file")
+        return
     if rows == old:
         print(f"no change ({len(rows)} rows through {rows[-1][0]})")
         return
